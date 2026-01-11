@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pincode Serviceability Checker | Shipzycart</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        * { font-family: 'Inter', sans-serif; }
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #D0FF89;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen flex items-center justify-center p-4">
+    <div id="app" class="w-full max-w-md">
+        <!-- Loading state while fetching sheet data -->
+        <div id="loading-state" class="bg-white rounded-2xl shadow-lg p-8 text-center">
+            <div class="loader mx-auto mb-4"></div>
+            <p class="text-gray-500">Loading pincode data...</p>
+        </div>
+
+        <!-- Main checker (hidden until data loads) -->
+        <div id="checker" class="bg-white rounded-2xl shadow-lg p-8 hidden">
+            <!-- Logo -->
+            <div class="flex justify-center mb-6">
+                <img src="logo.png" alt="Shipzycart" class="h-12">
+            </div>
+
+            <!-- Header -->
+            <div class="text-center mb-6">
+                <h2 class="text-2xl font-bold text-gray-800 mb-2">
+                    Check Serviceability
+                </h2>
+                <p class="text-gray-500 text-sm">
+                    Enter pickup and delivery pincodes to check if we can ship
+                </p>
+            </div>
+
+            <!-- Input Section -->
+            <div class="space-y-4">
+                <!-- Pickup Pincode -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Pickup Pincode</label>
+                    <input
+                        type="text"
+                        id="pickup-input"
+                        placeholder="Enter 6-digit pincode"
+                        maxlength="6"
+                        class="w-full px-4 py-3 text-lg border-2 border-gray-200 rounded-xl focus:border-lime-400 focus:outline-none transition-colors text-center tracking-widest font-mono"
+                    >
+                </div>
+
+                <!-- Arrow indicator -->
+                <div class="flex justify-center text-gray-300">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3" />
+                    </svg>
+                </div>
+
+                <!-- Delivery Pincode -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Delivery Pincode</label>
+                    <input
+                        type="text"
+                        id="delivery-input"
+                        placeholder="Enter 6-digit pincode"
+                        maxlength="6"
+                        class="w-full px-4 py-3 text-lg border-2 border-gray-200 rounded-xl focus:border-lime-400 focus:outline-none transition-colors text-center tracking-widest font-mono"
+                    >
+                </div>
+
+                <button
+                    id="check-btn"
+                    onclick="checkPincodes()"
+                    disabled
+                    class="w-full py-4 rounded-xl font-semibold text-gray-800 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed hover:opacity-90"
+                    style="background-color: #D0FF89;"
+                >
+                    Check Availability
+                </button>
+            </div>
+
+            <!-- Result Section -->
+            <div id="result" class="mt-6 hidden"></div>
+
+            <!-- Footer -->
+            <div class="mt-6 pt-4 border-t border-gray-100 text-center">
+                <p class="text-xs text-gray-400">
+                    Powered by Shipzycart • <span id="pincode-count">15,000+</span> pincodes served
+                </p>
+            </div>
+        </div>
+
+        <!-- Error state -->
+        <div id="error-state" class="bg-white rounded-2xl shadow-lg p-8 text-center hidden">
+            <div class="text-red-500 text-4xl mb-4">⚠️</div>
+            <p class="text-gray-700 font-medium mb-2">Unable to load pincode data</p>
+            <p class="text-gray-500 text-sm">Please refresh the page or try again later</p>
+            <button onclick="location.reload()" class="mt-4 px-6 py-2 bg-gray-100 rounded-lg text-gray-700 hover:bg-gray-200 transition-colors">
+                Refresh
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // Google Sheet CSV export URL
+        const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1e_fAnTdaWcpJAIGZz4oCSeAK64d9uIC8zDM2C406I7M/export?format=csv&gid=0';
+        
+        let pincodeData = {};
+        
+        // Fetch and parse the Google Sheet data
+        async function loadPincodeData() {
+            try {
+                const response = await fetch(SHEET_URL);
+                const csvText = await response.text();
+                
+                Papa.parse(csvText, {
+                    header: true,
+                    skipEmptyLines: true,
+                    complete: function(results) {
+                        // Build lookup object
+                        results.data.forEach(row => {
+                            const pin = String(row['Pin'] || row['pin'] || '').trim();
+                            if (pin && pin.length === 6) {
+                                pincodeData[pin] = {
+                                    city: row['Facility City'] || row['facility city'] || '',
+                                    state: row['Facility State'] || row['facility state'] || '',
+                                    oda: String(row['ODA'] || row['oda'] || '').toUpperCase() === 'TRUE' || 
+                                         String(row['ODA'] || row['oda'] || '').toUpperCase() === 'YES' ||
+                                         String(row['ODA'] || row['oda'] || '') === '1'
+                                };
+                            }
+                        });
+                        
+                        // Update UI
+                        document.getElementById('loading-state').classList.add('hidden');
+                        document.getElementById('checker').classList.remove('hidden');
+                        document.getElementById('pincode-count').textContent = Object.keys(pincodeData).length.toLocaleString();
+                        
+                        // Enable input
+                        document.getElementById('pickup-input').focus();
+                    },
+                    error: function(error) {
+                        showError();
+                    }
+                });
+            } catch (error) {
+                console.error('Error loading pincode data:', error);
+                showError();
+            }
+        }
+        
+        function showError() {
+            document.getElementById('loading-state').classList.add('hidden');
+            document.getElementById('error-state').classList.remove('hidden');
+        }
+        
+        // Validate inputs and enable/disable button
+        function validateInputs() {
+            const pickup = document.getElementById('pickup-input').value;
+            const delivery = document.getElementById('delivery-input').value;
+            document.getElementById('check-btn').disabled = !(pickup.length === 6 && delivery.length === 6);
+        }
+        
+        // Handle input changes for both fields
+        ['pickup-input', 'delivery-input'].forEach(id => {
+            document.getElementById(id).addEventListener('input', function(e) {
+                // Only allow numbers
+                this.value = this.value.replace(/\D/g, '').slice(0, 6);
+                validateInputs();
+                // Clear previous result
+                document.getElementById('result').classList.add('hidden');
+            });
+            
+            // Handle Enter key
+            document.getElementById(id).addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') {
+                    const pickup = document.getElementById('pickup-input').value;
+                    const delivery = document.getElementById('delivery-input').value;
+                    if (pickup.length === 6 && delivery.length === 6) {
+                        checkPincodes();
+                    }
+                }
+            });
+        });
+        
+        // Check both pincodes
+        function checkPincodes() {
+            const pickupPin = document.getElementById('pickup-input').value;
+            const deliveryPin = document.getElementById('delivery-input').value;
+            const resultDiv = document.getElementById('result');
+            
+            if (pickupPin.length !== 6 || deliveryPin.length !== 6) {
+                return;
+            }
+            
+            const pickupData = pincodeData[pickupPin];
+            const deliveryData = pincodeData[deliveryPin];
+            
+            const bothServiceable = pickupData && deliveryData;
+            const neitherServiceable = !pickupData && !deliveryData;
+            
+            let html = '';
+            
+            if (bothServiceable) {
+                // Both pincodes are serviceable
+                html = `
+                    <div class="p-4 rounded-xl border" style="background-color: #f7fee7; border-color: #d9f99d;">
+                        <div class="text-lg font-semibold mb-3 text-center" style="color: #4d7c0f;">
+                            ✓ We can ship from ${pickupData.city} to ${deliveryData.city}
+                        </div>
+                        
+                        <div class="space-y-2 text-sm">
+                            <div class="flex items-start gap-2 p-2 bg-white rounded-lg">
+                                <span class="font-semibold text-gray-700 w-20 shrink-0">Pickup:</span>
+                                <span class="text-gray-600">${pickupPin} — ${pickupData.city}, ${pickupData.state}</span>
+                                <span class="ml-auto text-green-600 shrink-0">✓</span>
+                            </div>
+                            ${pickupData.oda ? `
+                                <div class="ml-2 p-2 bg-amber-50 border border-amber-200 rounded-lg text-amber-700 text-xs">
+                                    ⚠️ Pickup is ODA — additional charges apply
+                                </div>
+                            ` : ''}
+                            
+                            <div class="flex items-start gap-2 p-2 bg-white rounded-lg">
+                                <span class="font-semibold text-gray-700 w-20 shrink-0">Delivery:</span>
+                                <span class="text-gray-600">${deliveryPin} — ${deliveryData.city}, ${deliveryData.state}</span>
+                                <span class="ml-auto text-green-600 shrink-0">✓</span>
+                            </div>
+                            ${deliveryData.oda ? `
+                                <div class="ml-2 p-2 bg-amber-50 border border-amber-200 rounded-lg text-amber-700 text-xs">
+                                    ⚠️ Delivery is ODA — additional charges apply
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                `;
+            } else {
+                // At least one pincode is not serviceable
+                html = `
+                    <div class="p-4 rounded-xl bg-gray-50 border border-gray-200">
+                        <div class="text-base font-semibold mb-3 text-center text-gray-700">
+                            ${neitherServiceable ? 'Both pincodes are not serviceable' : 'Route not fully serviceable'}
+                        </div>
+                        
+                        <div class="space-y-2 text-sm">
+                            <div class="flex items-start gap-2 p-2 bg-white rounded-lg">
+                                <span class="font-semibold text-gray-700 w-20 shrink-0">Pickup:</span>
+                                ${pickupData 
+                                    ? `<span class="text-gray-600">${pickupPin} — ${pickupData.city}, ${pickupData.state}</span>
+                                       <span class="ml-auto text-green-600 shrink-0">✓</span>`
+                                    : `<span class="text-gray-500">${pickupPin} — Not serviceable</span>
+                                       <span class="ml-auto text-red-500 shrink-0">✗</span>`
+                                }
+                            </div>
+                            
+                            <div class="flex items-start gap-2 p-2 bg-white rounded-lg">
+                                <span class="font-semibold text-gray-700 w-20 shrink-0">Delivery:</span>
+                                ${deliveryData 
+                                    ? `<span class="text-gray-600">${deliveryPin} — ${deliveryData.city}, ${deliveryData.state}</span>
+                                       <span class="ml-auto text-green-600 shrink-0">✓</span>`
+                                    : `<span class="text-gray-500">${deliveryPin} — Not serviceable</span>
+                                       <span class="ml-auto text-red-500 shrink-0">✗</span>`
+                                }
+                            </div>
+                        </div>
+                        
+                        <div class="mt-4 text-center">
+                            <a href="https://wa.me/919584429584?text=Hi, I wanted to check if shipping from pincode ${pickupPin} to ${deliveryPin} is possible" 
+                               target="_blank"
+                               class="inline-block px-4 py-2 bg-green-500 text-white rounded-lg text-sm hover:bg-green-600 transition-colors">
+                                📱 Contact us on WhatsApp
+                            </a>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            resultDiv.innerHTML = html;
+            resultDiv.classList.remove('hidden');
+        }
+        
+        // Load data on page load
+        loadPincodeData();
+    </script>
+</body>
+</html>
